@@ -1,263 +1,413 @@
 ---
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/jetbrains-mono';
 import '../styles.css';
-import { Matchup, OddsTable, SwingBoard, EloTable, CompBoard } from '../components/islands';
-import { readFileSync, existsSync } from 'node:fs';
+import { ButtonLink } from '@/components/motion/button/base';
+import { Sections } from '../components/Sections';
+import { existsSync, readFileSync } from 'node:fs';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
+import { CompBoard, PowerTable, SwingBoard, TeamMapStrength, TeamStats, type SwingBoards } from '../components/islands';
+import { Matchup, OddsTable } from '../components/Overview';
+import { GlobalSearch, type SearchHit } from '../components/Search';
+import { Icon, Mark } from '../components/ui';
+import Bracket from '../components/Bracket.astro';
+import { dateLabel, percent, regions, standings, type Group, type Playoffs, type Team } from '../tournament';
 
-const has = existsSync(new URL('../../public/data.json', import.meta.url));
-const data = has ? JSON.parse(readFileSync(new URL('../../public/data.json', import.meta.url), 'utf8')) : null;
-const hasComps = existsSync(new URL('../../public/comps.json', import.meta.url));
-const comps = hasComps ? JSON.parse(readFileSync(new URL('../../public/comps.json', import.meta.url), 'utf8')) : null;
-
-const gname = (b: any, id: number) => b.teams.find((t: any) => t.id === id)?.name ?? String(id);
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const gbracket = (b: any): string => {
-  const BW = 200, CW = 44, RH = 30, BH = 60;
-  const X = [0, 280, 560];
-  const INK = "#111111", GRAY = "rgba(0,0,0,0.4)", LINE = "#eceae4",
-        ACC = "#a36844", CONN = "rgba(0,0,0,0.25)", LAB = "#444444";
-  const nm = (id: number) => esc(gname(b, id));
-  const label = (x: number, y: number, t: string) =>
-    `<text x="${x}" y="${y - 10}" font-size="12" font-weight="600" fill="${LAB}">${t}</text>`;
-  const match = (x: number, y: number, m: any, lab: string): string => {
-    const pa = m.w === m.a ? m.pw : 1 - m.pw;
-    let s = label(x, y, lab);
-    s += `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="6" fill="#ffffff" stroke="${LINE}"/>`;
-    s += `<line x1="${x}" y1="${y + RH}" x2="${x + BW}" y2="${y + RH}" stroke="${LINE}"/>`;
-    s += `<line x1="${x + BW - CW}" y1="${y}" x2="${x + BW - CW}" y2="${y + BH}" stroke="${LINE}"/>`;
-    [{ id: m.a, p: pa }, { id: m.b, p: 1 - pa }].forEach((r, i) => {
-      const win = r.id === m.w, yy = y + i * RH, cx = x + BW - CW;
-      const fg = win ? INK : GRAY, fw = win ? ' font-weight="600"' : "";
-      s += `<text x="${x + 12}" y="${yy + 19}" font-size="12.5"${fw} fill="${fg}">${nm(r.id)}</text>`;
-      if (win) s += `<rect x="${cx}" y="${yy}" width="${CW}" height="${RH}" fill="${ACC}"/>`;
-      s += `<text x="${cx + CW / 2}" y="${yy + 19}" font-size="12.5" text-anchor="middle"${fw} fill="${win ? "#ffffff" : GRAY}" style="font-variant-numeric: tabular-nums">${Math.round(r.p * 100)}</text>`;
-    });
-    return `<g>${s}</g>`;
-  };
-  const qualified = (x: number, y: number, id: number, tag: string): string => {
-    let s = label(x, y, "Qualified");
-    s += `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="6" fill="#ffffff" stroke="${LINE}"/>`;
-    s += `<rect x="${x}" y="${y}" width="3" height="${BH}" fill="${ACC}"/>`;
-    s += `<text x="${x + 14}" y="${y + 36}" font-size="13" font-weight="600" fill="${INK}">${nm(id)}</text>`;
-    s += `<text x="${x}" y="${y + BH + 18}" font-size="11.5" fill="${GRAY}">${tag}</text>`;
-    return `<g>${s}</g>`;
-  };
-  const g = b.gsl;
-  const P = (d: string) => `<path d="${d}" fill="none" stroke="${CONN}" stroke-width="1.5"/>`;
-  let s = `<svg viewBox="-8 -30 788 340" xmlns="http://www.w3.org/2000/svg" font-family="Inter Variable, Inter, -apple-system, sans-serif">`;
-  s += P("M200,30 H230 V70 H280") + P("M200,140 H230 V100 H280");
-  s += P("M200,30 H230 V235 H200") + P("M200,140 H230 V265 H200");
-  s += P("M200,250 H210 V265 H280");
-  s += P("M480,85 H560") + P("M480,100 H520 V235 H280") + P("M480,250 H560");
-  s += match(X[0], 0, g.openers[0], "Opening");
-  s += match(X[0], 110, g.openers[1], "");
-  s += match(X[1], 55, g.winners, "Winner's");
-  s += match(X[0], 220, g.elim, "Elimination");
-  s += match(X[1], 220, g.decider, "Decider");
-  s += qualified(X[2], 55, g.winners.w, "2-0");
-  s += qualified(X[2], 220, g.decider.w, "2-1");
-  return s + `</svg>`;
+const tex = (s: string) => katex.renderToString(s, { throwOnError: false });
+const read = (filename: string) => {
+  const path = new URL('../../public/' + filename, import.meta.url);
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
 };
+const data = read('data.json');
+const prospects = read('prospects.json');
+const teams: Team[] = data?.teams ?? [];
+const groups: Record<string, Group> = data?.bracket ?? {};
+const playoffs: Playoffs | undefined = data?.playoff_bracket;
+const final = playoffs?.rounds.find(r => r.id === 'gf')?.slots[0];
+const complete = !!final?.played;
+const track = data?.track_record;
+const ranks = standings(teams, groups, playoffs);
+if (complete) ranks.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity));
+const name = (id: number) => teams.find(t => t.id === id)?.name;
+const regional = data?.all_teams ?? [];
+const power = ranks.map(({ id, name, title, place }) => {
+  const games = data.matchups.filter((m: any) => m.a === id);
+  const average = games.reduce((sum: number, m: any) => sum + m.p, 0) / games.length;
+  return { id, name, title, place, region: regional.find((t: Team) => t.id === id)?.region, power: average };
+});
+const swing: SwingBoards = data?.swing_boards ?? {};
+const ratings = new Map(swing.all?.map(p => [p.player_id, p.rating]));
+
+const sections = [
+  ['odds', complete ? 'Final standings' : 'Title odds', complete ? 'Standings' : 'Title odds'],
+  ...(playoffs ? [['playoff', 'Playoff bracket', 'Bracket']] : []),
+  ['groups', 'Group stage', 'Bracket'],
+  ['matchup', 'Matchup model', 'Matchup'],
+  ...(track?.n ? [['track', 'Prediction record', 'Predictions']] : []),
+  ['power', 'Team strength', 'Teams'],
+  ['teams', 'Team rosters', 'Teams'],
+  ['stats', 'Team stats', 'Teams'],
+  ['swing', 'Round Swing', 'Players'],
+  ...(prospects ? [['prospects', 'Prospects', 'Players']] : []),
+  ...(data?.map_comps ? [['comps', 'Agent lineups', 'Maps']] : []),
+  ...(data?.team_map_strength ? [['maps', 'Map strength', 'Maps']] : []),
+  ['method', 'How it works', 'Method'],
+].map(([id, name, group]) => ({ target: 'sec-' + id, name, group, detail: '' }));
+const primary = sections.filter((s, i) => sections[i - 1]?.group !== s.group);
+const first = (group: string) => primary.find(p => p.group === group)?.target;
+const jumps = (group: string) => sections.filter(p => p.group === group && p.target !== first(group));
+
+const index: SearchHit[] = teams.map(t => ({
+  team: t.id, name: t.name, detail: 'Roster', target: 'teamcard-' + t.id,
+}));
+for (const t of regional) {
+  if (!teams.some(team => team.id === t.id)) index.push({
+    name: t.name, target: 'regional-' + t.id, detail: regions[t.region] ?? 'League',
+  });
+}
+const players = new Set<number>();
+for (const t of teams) for (const p of t.roster) {
+  players.add(p.id);
+  index.push({ name: p.name, target: 'playerrow-' + p.id, detail: t.name });
+}
+function addBoard(boards: SwingBoards, prefix: string, pool: string) {
+  for (const rows of Object.values(boards)) for (const p of rows) {
+    if (players.has(p.player_id)) continue;
+    players.add(p.player_id);
+    index.push({ name: p.name, target: prefix + p.player_id, detail: p.team ?? pool });
+  }
+}
+addBoard(swing, 'swingrow-', 'Round Swing');
+if (prospects) addBoard(prospects.boards, 'prospectrow-', 'Prospect');
+const proIds = new Set(Object.values(swing).flat().map(p => p.player_id));
+const prospectIds = new Set(Object.values<SwingBoards[string]>(prospects?.boards ?? {}).flat()
+  .map(p => p.player_id).filter(id => !proIds.has(id)));
 ---
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>VALOPS Champions Shanghai 2026 predictor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Champions Shanghai 2026 · VALOPS</title>
+  <meta name="description" content="Valorant Champions Shanghai 2026 results, match predictions, team and player rankings, and a breakdown of the VALOPS model." />
+  <link rel="icon" href="/valops/img/mark.svg" type="image/svg+xml" />
+  <link rel="preload" href="/valops/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
 </head>
-<body>
-<div class="wrap">
-  <header class="hero">
-    <h1>Champions Shanghai</h1>
-    {data && <p class="favline"><strong>{data.teams[0].name}</strong> {(data.teams[0].title * 100).toFixed(1)}% to win</p>}
-    <p class="dateline">Sep 24 to Oct 18 · 16 teams</p>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap mast">
+      <a class="brand" href="#top" aria-label="VALOPS home">
+        <img src="/valops/img/mark.svg" alt="" width="24" height="20" />VALOPS
+      </a>
+      {data && <GlobalSearch index={index} sections={sections} client:load />}
+    </div>
   </header>
+  <main class="wrap" id="main">
+    <div class="intro">
+      <h1>Champions Shanghai</h1>
+      <div class="event-info">
+        <Icon name="calendar" />
+        <span>Sep 24 – Oct 18, 2026</span>
+        {data && <span>{teams.length} teams</span>}
+        {track?.n > 0 && <span>{track.n} series</span>}
+      </div>
+    </div>
+    {data ? <>
+      <div class="section-nav">
+        <Sections pages={primary} prospects={[...prospectIds]} client:load />
+      </div>
 
-  {data && (<>
-  <section>
-    <h2>Title odds</h2>
-    <OddsTable teams={data.teams} client:load />
-  </section>
+      <div role="tabpanel" id="view-sec-odds" aria-labelledby="tab-sec-odds">
+        <section id="sec-odds">
+          <div class="event-result">
+            {complete && final ? <>
+              <div class="result-heading">
+                <h2>Grand final</h2>
+                {final.date && <time datetime={final.date}>{dateLabel(final.date)}, 2026</time>}
+              </div>
+              <div class="score-line">
+                <span class:list={{ won: final.w === final.a }}>{name(final.a)} <Mark id={final.a} size={32} /></span>
+                <div class="score">{final.score_a}<span>–</span>{final.score_b}</div>
+                <span class:list={{ won: final.w === final.b }}><Mark id={final.b} size={32} /> {name(final.b)}</span>
+              </div>
+            </> : <>
+              <div class="result-heading">
+                <h2>Title favorite</h2>
+                <time datetime={data.as_of}>As of {dateLabel(data.as_of)}, 2026</time>
+              </div>
+              <div class="favorite">
+                <Mark id={teams[0].id} size={32} />
+                {teams[0].name} <span class="score">{percent(teams[0].title)}</span>
+              </div>
+            </>}
+            <ButtonLink href={playoffs ? '#sec-playoff' : '#sec-groups'} variant="outline" size="sm"
+              className="border-border-strong">View bracket <Icon name="right" size={14} /></ButtonLink>
+          </div>
+          <OddsTable teams={ranks} complete={complete} client:load />
+        </section>
+      </div>
 
-  <section>
-    <h2>Matchup</h2>
-    <Matchup teams={data.teams} matchups={data.matchups} client:load />
-  </section>
+      <div role="tabpanel" id="view-sec-matchup" aria-labelledby="tab-sec-matchup">
+        <section id="sec-matchup">
+          <Matchup teams={ranks.map(({ id, name }) => ({ id, name }))} matchups={data.matchups} asOf={data.as_of} client:load />
+        </section>
+      </div>
+      {track?.n > 0 && <div role="tabpanel" id="view-sec-track" aria-labelledby="tab-sec-track">
+      <section id="sec-track">
+        <div class="section-heading">
+          <h2>Prediction record</h2>
+          <a href="#sec-method">How scoring works <Icon name="right" /></a>
+        </div>
+        <div class="record-summary">
+          <span><strong>{track.right} of {track.n}</strong> Correct picks</span>
+          <span><strong>{percent(track.acc)}</strong> Accuracy</span>
+          <span><strong>{track.brier.toFixed(4)}</strong> Brier score</span>
+        </div>
+        <div class="table-scroll" role="region" aria-label="Match predictions">
+          <table class="sortable records" id="records">
+            <thead><tr><th aria-sort="descending">Date</th><th>Match</th><th>Pre-match pick</th><th>Winner</th><th>Result</th></tr></thead>
+            <tbody>
+              {[...track.games].reverse().map(g => (
+                <tr>
+                  <td data-value={g.date}><time datetime={g.date}>{dateLabel(g.date)}</time></td>
+                  <td>{g.team_a_name} <span class="mut">vs</span> {g.team_b_name}</td>
+                  <td data-value={g.pred_name}>{g.pred_name} <span class="mut">{percent(Math.max(g.p_a, 1 - g.p_a))}</span>
+                    <span class="record-vs">{g.team_a_name} vs {g.team_b_name}</span>
+                  </td>
+                  <td>{g.winner_name}</td>
+                  <td data-value={g.correct ? 'Correct' : 'Miss'} class={g.correct ? 'hit' : 'miss'}>
+                    {g.correct ? 'Correct' : 'Miss'}
+                    <span class="record-win"><span class="sr-only">Winner </span>{g.winner_name}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      </div>}
 
-  <section>
-    <h2>Groups</h2>
-    <p class="sub">Most likely path through each group — favorites win every match. Full advance odds below each bracket.</p>
-    <div class="groups">
-    {Object.entries(data.bracket).map(([g, b]) => (
-      <div class="group">
-        <div class="grouphead"><span>Group {g}</span></div>
-        <div class="gsvgwrap"><div class="gsvg" set:html={gbracket(b)} /></div>
-        <div class="gadvance">
-          <div class="gadvance-title">To advance</div>
-          {b.odds.sort((x, y) => y.adv - x.adv).map(o => (
-            <div class="grow">
-              <div class="grow-top"><span class="gname">{o.name}</span>
-              <span class="num">{(o.adv * 100).toFixed(0)}</span></div>
-              <div class="bar"><i style={{ width: `${o.adv * 100}%` }} /></div>
-              <div class="gdetail">2-0 {(o.first * 100).toFixed(0)} · 2-1 {(o.second * 100).toFixed(0)}</div>
-            </div>
+      <div role="tabpanel" id={'view-' + first('Bracket')} aria-labelledby={'tab-' + first('Bracket')}>
+      {playoffs && <section id="sec-playoff">
+        <div class="section-heading">
+          <h2>Playoff bracket</h2>
+          <a href="#sec-groups">Group stage <Icon name="down" /></a>
+        </div>
+        <p class="sub">{complete
+          ? 'Final scores and the picks recorded before each match.'
+          : 'Scores show played matches. Percentages show model projections assuming favorites advance.'}</p>
+        <h3>Upper bracket</h3>
+        <Bracket rounds={playoffs.rounds.filter(r => r.id.startsWith('u')).map(r => ({
+          ...r, label: r.label.replace('Upper ', '').replace(/^./, s => s.toUpperCase()),
+        }))} teams={teams} />
+        <h3>Lower bracket</h3>
+        <Bracket rounds={playoffs.rounds.filter(r => r.id.startsWith('l')).map(r => ({
+          ...r, label: r.label.replace('Lower ', '').replace(/^./, s => s.toUpperCase()),
+        }))} teams={teams} />
+        <div class="playoff-finish">
+          <Bracket rounds={playoffs.rounds.filter(r => r.id === 'gf')} teams={teams} />
+          {!complete && <table aria-label="Playoff chances">
+            <thead><tr><th>Team</th><th>Make final</th><th>Win title</th></tr></thead>
+            <tbody>{playoffs.odds.map(o => (
+              <tr><td>{o.name}</td><td>{percent(o.final)}</td><td>{percent(o.title)}</td></tr>
+            ))}</tbody>
+          </table>}
+        </div>
+      </section>}
+
+      <section id="sec-groups">
+        <h2>Group stage</h2>
+        <p class="sub">Two wins send a team to the playoffs. Two losses end its run.</p>
+        {Object.entries(groups).map(([g, { gsl, odds }]) => (
+          <details class="group-draw" open={g === 'A'}>
+            <summary>
+              <h3>Group {g}</h3>
+              {gsl.decider.played && <span class="mut">{name(gsl.winners.w)} and {name(gsl.decider.w)} advanced</span>}
+              <Icon name="chevron" size={18} />
+            </summary>
+            <Bracket teams={teams} rounds={[
+              { label: 'Opening', slots: gsl.openers },
+              { label: 'Winners’ match', slots: [gsl.winners] },
+              { label: 'Elimination', slots: [gsl.elim] },
+              { label: 'Decider', slots: [gsl.decider] },
+            ]} />
+            {!gsl.decider.played && <table aria-label={'Group ' + g + ' chances'}>
+              <thead><tr><th>Team</th><th>Advance</th><th>2–0</th><th>2–1</th></tr></thead>
+              <tbody>{odds.map(o => (
+                <tr><td>{o.name}</td><td>{percent(o.adv)}</td><td>{percent(o.first)}</td><td>{percent(o.second)}</td></tr>
+              ))}</tbody>
+            </table>}
+          </details>
+        ))}
+      </section>
+
+      </div>
+
+      <div role="tabpanel" id={'view-' + first('Teams')} aria-labelledby={'tab-' + first('Teams')}>
+      <section id="sec-power">
+        <div class="section-heading">
+          <h2>Team strength</h2>
+          {jumps('Teams').map(p => <a href={'#' + p.target}>{p.name} <Icon name="down" /></a>)}
+        </div>
+        <p class="sub">Power is the model’s average win probability against every other team at Champions.</p>
+        <PowerTable teams={power} complete={complete} client:load />
+        {regional.length > 0 && <details class="regional">
+          <summary>All {regional.length} league teams <Icon name="chevron" /></summary>
+          <table class="sortable" aria-label="Regional league ratings">
+            <thead><tr><th>Team</th><th>Region</th><th aria-sort="descending">Elo</th><th>Stage 2 form</th></tr></thead>
+            <tbody>{regional.map(t => (
+              <tr id={'regional-' + t.id} tabindex="-1">
+                <td>{t.name}</td><td>{regions[t.region]}</td>
+                <td>{t.elo.toFixed(1)}</td><td>{t.form.toFixed(1)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </details>}
+      </section>
+      <section id="sec-teams">
+        <h2>Team rosters</h2>
+        <p class="sub">Select a team for player Elo and 2026 Round Swing.</p>
+        <div class="rosters">
+          {ranks.map(({ id, name, group }) => (
+            <details class="roster" id={'teamcard-' + id}>
+              <summary>
+                <Mark id={id} />
+                <h3>{name}</h3>
+                <span class="mut">Group {group}</span>
+                <Icon name="chevron" />
+              </summary>
+              <table aria-label={name + ' players'}>
+                <thead><tr><th>Player</th><th>Elo</th><th>Round Swing</th></tr></thead>
+                <tbody>{teams.find(t => t.id === id)?.roster.map(p => {
+                  const rating = ratings.get(p.id);
+                  return <tr id={'playerrow-' + p.id} tabindex="-1">
+                    <td>{p.name}</td>
+                    <td>{p.elo.toFixed(1)}</td>
+                    <td>{rating == null ? '–' : (rating > 0 ? '+' : '') + rating.toFixed(2)}</td>
+                  </tr>;
+                })}</tbody>
+              </table>
+              <p class="footnote">Team power {percent(power.find(t => t.id === id)!.power)}</p>
+            </details>
           ))}
         </div>
+      </section>
+      <section id="sec-stats">
+        <h2>Team stats</h2>
+        <TeamStats pools={data.dna_pools ?? (data.dna ? { stage2: data.dna } : {})} asOf={data.as_of} client:load />
+      </section>
       </div>
-    ))}
-    </div>
-  </section>
 
-  <section>
-    <h2>Team Elo</h2>
-    <p class="sub">Roster-mean player Elo across every 2026 VCT regional team. Form is Stage-2-only Elo: each team's pre-Stage-2 rating updated on Stage 2 series alone. &#916; is form minus Elo.</p>
-    <EloTable teams={data.all_teams ?? data.teams} client:load />
-  </section>
-
-  <section>
-    <h2>Teams</h2>
-    {data.teams.map(t => (
-      <div class="team">
-        <div class="teamhead"><span>{t.name}</span>
-        <span class="num mut">avg {t.roster.length ? Math.round(t.roster.reduce((s, p) => s + p.elo, 0) / t.roster.length) : '–'}</span></div>
-        {t.roster.map(p => (
-          <div class="prow"><span>{p.name}</span>
-          <div class="bar"><i style={{ width: `${Math.max(4, Math.min(100, (p.elo - 1400) / 4))}%` }} /></div>
-          <span class="num mut">{Math.round(p.elo)}</span></div>
-        ))}
+      <div role="tabpanel" id={'view-' + first('Players')} aria-labelledby={'tab-' + first('Players')}>
+      <section id="sec-swing">
+        <div class="section-heading">
+          <h2>Round Swing leaders</h2>
+          {jumps('Players').map(p => <a href={'#' + p.target}>{p.name} <Icon name="down" /></a>)}
+        </div>
+        <p class="sub">Round win probability added per 100 rounds, adjusted for agent. Through {dateLabel(data.as_of)}, 2026.</p>
+        <SwingBoard boards={swing} client:load />
+      </section>
+      {prospects && <section id="sec-prospects">
+        <h2>Prospects</h2>
+        <p class="sub">Round Swing leaders in North American Challengers through {dateLabel(prospects.as_of)}, 2026.</p>
+        <SwingBoard boards={prospects.boards} prospects client:load />
+      </section>}
       </div>
-    ))}
-  </section>
 
-  <section>
-    <h2>Team Stats</h2>
-    <table class="sortable">
-      <thead><tr><th></th>
-        <th title="Attack round win %">atk</th>
-        <th title="Defense round win %">def</th>
-        <th title="Pistol round win %">pistol</th>
-        <th title="First-half round win %">1st</th>
-        <th title="Second-half round win %">2nd</th>
-        <th title="Share of rounds played in overtime">OT</th>
-        <th title="Maps won after trailing by 4+ rounds">comeback</th>
-        <th title="Maps lost after leading by 4+ rounds">choke</th>
-      </tr></thead>
-      <tbody>
-        {(() => {
-          const rows = data.dna;
-          const keys = ['atk','dfn','pistol','h1','h2','ot','comeback','choke'];
-          const lo = {}, hi = {};
-          keys.forEach(k => { lo[k] = Math.min(...rows.map(r => r[k])); hi[k] = Math.max(...rows.map(r => r[k])); });
-          return rows.map(r => (
-            <tr><td>{r.name}</td>{keys.map(k => (
-              (r[k] === hi[k] || r[k] === lo[k])
-                ? <td class="num"><strong>{r[k].toFixed(1)}</strong></td>
-                : <td class="num">{r[k].toFixed(1)}</td>
-            ))}</tr>
-          ));
-        })()}
-      </tbody>
-    </table>
-  </section>
+      {first('Maps') && <div role="tabpanel" id={'view-' + first('Maps')} aria-labelledby={'tab-' + first('Maps')}>
+      {data.map_comps && <section id="sec-comps">
+        <div class="section-heading">
+          <h2>Best agent lineups</h2>
+          {jumps('Maps').map(p => <a href={'#' + p.target}>{p.name} <Icon name="down" /></a>)}
+        </div>
+        <CompBoard mapComps={data.map_comps} client:load />
+      </section>}
+      {data.team_map_strength && <section id="sec-maps">
+        <h2>Map strength</h2>
+        <TeamMapStrength strength={data.team_map_strength} client:load />
+      </section>}
+      </div>}
 
-  <section>
-    <h2>2026 Round Swing leaders</h2>
-    <p class="sub">Round-win probability added per 100 rounds, agent-adjusted and shrunk. The full-year view weights recent form and international games more; use the stage filter to slice it.</p>
-    <SwingBoard boards={data.swing_boards} client:load />
-  </section>
-
-  {comps && (
-  <section>
-    <h2>Best comps</h2>
-    <p class="sub">Best 5-agent comp per map from 2026 games, scored by wins above Elo expectation. Shrunk toward zero by sample size.</p>
-    <CompBoard comps={comps} client:load />
-  </section>
-  )}
-
-  <section class="method">
+      <div role="tabpanel" id={'view-' + first('Method')} aria-labelledby={'tab-' + first('Method')}>
+      <section class="method" id="sec-method">
     <h2>How it works</h2>
-    <div class="team">
-      <div class="teamhead"><span>The data</span></div>
-      <p>Every pro series, map by map and round by round: scores, kills, agents, economy. It lands in one database of teams, players, and maps, and every feature below is computed from history before match day. Nothing peeks at the future.</p>
+    <div class="explanation">
+      <h3>The data</h3>
+      <p>VALOPS uses match scores, kills, agent picks and economy data from VLR. The prediction record uses snapshots saved before each series. The matchup model uses the latest available ratings.</p>
     </div>
-    <div class="team">
-      <div class="teamhead"><span>Player Elo</span></div>
-      <div class="formula">R&#8242; = R + K(S &#8722; E)</div>
-      <div class="formula">E = 1 / (1 + 10<sup>(R<sub>b</sub> &#8722; R<sub>a</sub>)/400</sup>)</div>
-      <p>Ratings live on players, not teams, so they survive roster moves. Beating a stronger team moves a rating more. Every offseason, ratings drift 30% back toward average.</p>
-      <p>Two things changed in v4. First, credit for a series win is split by Round Swing, not kills: each kill is worth the change in round-win probability it caused, so a 1v3 clutch pays more than a cleanup kill. Second, ratings shrink toward average by sample size instead of a hard cutoff: a player with n maps counts as n/(n+20) themselves and 20/(n+20) average.</p>
-      <p>A team's rating is the mean of its five players, minus a penalty for a new lineup. The model runs two trackers side by side: a slow one for true strength and a fast one that reacts 1.5x to every result and never regresses. The site's Form column is different: it takes each team's pre-Stage-2 rating and updates it on Stage 2 series alone, so a Stage 2 title run shows up even if the rest of the year was mediocre.</p>
+    <div class="explanation">
+      <h3>Player ratings</h3>
+      <p>Every player has a rating. Wins raise it, losses lower it, and beating a strong team moves it more than beating a weak one. Ratings belong to players, not teams, so they survive roster moves. Each offseason they drift 20% back toward average.</p>
+      <div class="formula" set:html={tex(String.raw`R' = R + K(S - E) \qquad E = \frac{1}{1 + 10^{(R_b - R_a)/400}}`)} />
+      <p>K is the step size, S is the result weighted by how much you drove it, E is how likely it looked beforehand.</p>
+      <p>When a team wins a series, the credit goes to whoever swung the rounds. Every kill is worth the round-win probability it moved — a 1v3 clutch pays more than a cleanup kill on a save round. Small samples shrink toward league average: a player with n maps counts as n/(n+20) themselves and 20/(n+20) average.</p>
+      <div class="formula" set:html={tex(String.raw`\hat{R} = \frac{n}{n+20}R + \frac{20}{n+20}\bar{R}`)} />
+      <p>A team's rating is its five players averaged, minus a penalty for a fresh lineup. A slow tracker estimates long-term strength. A fast tracker reacts 1.5 times as strongly to each result and skips the offseason reset.</p>
     </div>
-    <div class="team">
-      <div class="teamhead"><span>The features</span></div>
-      <p>Each matchup becomes a list of A-minus-B gaps: rating, recent form, last-60-day stats (rating, ACS, KAST, first-kill differential), series win rate, strength of schedule, days of rest, agent-composition coverage, pistol and retake rates. Small samples get smoothed toward average, so a three-map hot streak cannot break the math.</p>
+    <div class="explanation">
+      <h3>Round Swing</h3>
+      <p>For every kill, measure the change in the chance of winning the round. Add it up per 100 rounds, adjust for agents, and shrink small samples toward average.</p>
+      <div class="formula" set:html={tex(String.raw`\mathrm{Swing} = \frac{100}{R}\sum \Delta P(\text{round win})`)} />
     </div>
-    <div class="team">
-      <div class="teamhead"><span>Win probability</span></div>
-      <div class="formula">P(A beats B) = 1 / (1 + e<sup>&#8722;w&#183;x</sup>)</div>
-      <p>A plain logistic regression turns the gaps into a probability. The biggest weights sit on recent form, series win rate, and pistol rounds; features are correlated, so single weights are not all intuitive.</p>
+    <div class="explanation">
+      <h3>What the model looks at</h3>
+      <p>Every matchup becomes a list of A-minus-B gaps: rating, recent form, last-60-day stats (rating, ACS, KAST, first-kill differential), series win rate, strength of schedule, days of rest, agent coverage, pistol and retake rates. Thin samples get smoothed toward average.</p>
     </div>
-    <div class="team">
-      <div class="teamhead"><span>Evaluation</span></div>
-      <p>We train on past years and test on the next one. Lower Brier is better.</p>
+    <div class="explanation">
+      <h3>Turning gaps into a probability</h3>
+      <div class="formula" set:html={tex(String.raw`P(A \text{ beats } B) = \frac{1}{1 + e^{-w \cdot x}}`)} />
+      <p>Logistic regression applies a learned weight to each gap and converts the total into a probability. The heaviest weights sit on recent form, series win rate, and pistol rounds. Both sides always add to exactly 1.</p>
+    </div>
+    <div class="explanation">
+      <h3>How accurate is the model?</h3>
+      <p>Train on past years, test on the next one. The Brier score measures the average squared gap between the predicted probability and the outcome. Zero is perfect. A coin flip scores 0.25.</p>
+      <div class="formula" set:html={tex(String.raw`\mathrm{Brier} = \frac{1}{N}\sum_{i=1}^{N}(p_i - o_i)^2`)} />
       <div class="brier">
         {data.validation.filter(v => v.test).map((v) => (
           <div class="brow"><span class="blabel">{v.test} model</span><div class="btrack"><i style={`width: ${(v.brier / 0.3 * 100).toFixed(1)}%`}></i></div><span class="num">{v.brier.toFixed(3)}</span></div>
           <div class="brow dim"><span class="blabel">{v.test} coinflip</span><div class="btrack"><i style="width: 83.3%"></i></div><span class="num">0.250</span></div>
         ))}
       </div>
-      <p>At the extremes the model is overconfident: matchups priced at 77% win 62% of the time.</p>
-      <p>A change ships only if walk-forward Brier improves.</p>
+      <p>The model is overconfident at the extremes. Teams given a 77% chance won 62% of those matches.</p>
+      <p>We keep a change only if it lowers the Brier score in both test years.</p>
     </div>
-    <div class="team">
-      <div class="teamhead"><span>Simulation</span></div>
-      <p>We run 10,000 sims over the real groups and bracket.</p>
+    <div class="explanation">
+      <h3>Simulation</h3>
+      <p>The simulation runs 10,000 tournaments. Once the playoff bracket is available, the model can calculate title and final probabilities over every remaining path. Played matches use their actual results.</p>
     </div>
-    <div class="team">
-      <div class="teamhead"><span>Player scores</span></div>
+    <div class="explanation">
+      <h3>Player scores</h3>
       <div class="formula">swing(kill) = P(win round | after) &#8722; P(win round | before)</div>
-      <p>Every kill is worth the round-win probability it added. A first blood in a 1v1 is worth far more than a trade in a 5v2, so stat padding dies here. The probabilities come from 2023-2024 rounds, keyed on attackers alive, defenders alive, and whether the spike is planted. Credit is zero-sum: what the killer gains, the victim loses. Plants and defuses move the state but earn no direct credit.</p>
+      <p>Every kill is worth the round-win probability it added. A first blood in a 1v1 is worth far more than a trade in a 5v2. The probabilities come from 2023-2024 rounds, keyed on attackers alive, defenders alive, and whether the spike is planted. The victim loses exactly the credit the killer gains. Plants and defuses move the state but earn no direct credit.</p>
       <div class="formula">Round Swing = &#931; (swing &#8722; agent average) / rounds &#215; 100</div>
-      <p>Each player is measured against the prior-year average for their agent, so a duelist is judged against duelists. The result is per 100 rounds, then shrunk toward zero for small samples. The full-year board weights recent splits more heavily and counts international games more than regional ones, the same way the model trusts recent form and big stages; stage filters show each split raw. This replaced the old kill-share swing and the space metric.</p>
+      <p>Each player is measured against the prior-year average for their agent, so a duelist is judged against duelists. The result is per 100 rounds, then shrunk toward zero for small samples. The full-year board weights recent splits more heavily and counts international games more than regional ones. Stage filters show each split raw.</p>
     </div>
-    <table class="sortable">
-      <thead><tr><th>Split</th><th>Brier</th><th>Acc</th><th>n</th></tr></thead>
+    <table class="sortable" aria-label="Model validation">
+      <thead><tr><th>Split</th><th>Brier</th><th>Accuracy</th><th>Series</th></tr></thead>
       <tbody>
         {data.validation.filter(v => v.test).map((v) => (
-          <tr><td class="num">thru {v.train_thru} → {v.test}</td>
+          <tr><td class="num">{v.train_thru} → {v.test}</td>
           <td class="num">{v.brier}</td><td class="num">{(v.acc * 100).toFixed(1)}%</td><td class="num">{v.n_test}</td></tr>
         ))}
         <tr><td class="num">coinflip</td>
         <td class="num">{data.validation.find(v => v.baseline_coinflip_brier)?.baseline_coinflip_brier}</td><td class="num">–</td><td class="num">–</td></tr>
       </tbody>
     </table>
-  </section>
-  </>)}
-</div>
-<script>
-document.querySelectorAll('table.sortable').forEach((table) => {
-  const ths = [...table.querySelectorAll('thead th')];
-  const tbody = table.querySelector('tbody');
-  let key = -1, dir = 1;
-  const clean = (el) => el.textContent.trim().replace(/[–%+]/g, '');
-  ths.forEach((th, i) => {
-    th.classList.add('sortth');
-    th.addEventListener('click', () => {
-      if (key === i) dir = -dir; else { key = i; dir = 1; }
-      const rows = [...tbody.rows];
-      const numeric = rows.every((r) => {
-        const t = clean(r.cells[i]);
-        return t === '' || !isNaN(Number(t));
-      });
-      rows.sort((a, b) => {
-        if (numeric) return (parseFloat(clean(a.cells[i])) - parseFloat(clean(b.cells[i]))) * dir;
-        return clean(a.cells[i]).localeCompare(clean(b.cells[i])) * dir;
-      });
-      rows.forEach((r) => tbody.appendChild(r));
-      ths.forEach((h) => { h.textContent = h.textContent.replace(/ [↑↓]$/, ''); });
-      th.textContent += dir === 1 ? ' ↑' : ' ↓';
-    });
-  });
-});
-</script>
+
+      </section>
+      </div>
+    </> : <p class="sub">Tournament data is unavailable.</p>}
+  </main>
+  <footer class="wrap">
+    {data?.run_at && <time datetime={data.run_at}>Model updated {new Date(data.run_at).toLocaleString('en-US', {
+      timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+    })} ET</time>}
+    <a href="https://valorantesports.com/en-US/event/115576361459045501">Official event page</a>
+    <a href="#main">Back to top <Icon name="up" /></a>
+  </footer>
+  <script>
+    import '../page';
+  </script>
 </body>
 </html>

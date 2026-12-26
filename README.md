@@ -1,6 +1,8 @@
 # VALOPS
 
-Predicting Valorant Champions Shanghai 2026 (Sep 24 to Oct 18). A one-page site with the Python pipeline that builds it. Live at https://mythiipanda.github.io/valops/.
+[VALOPS](https://mythiipanda.github.io/valops/) is an interactive record of Valorant Champions Shanghai 2026. Explore the final standings and playoff bracket, compare two teams, or look up a player’s Round Swing. Every recorded prediction links the model's pre-match estimate to the result.
+
+The October 20 archive includes 34 series. The model picked 18 winners and recorded a Brier score of 0.2412. The historical tests below cover a broader set of matches.
 
 ## How good is it
 
@@ -15,13 +17,24 @@ Known flaw: it is overconfident at the extremes. Matchups priced at 77% win abou
 
 ## Run it
 
+To view the archived tournament, use the checked-in data and run the Astro site.
+
+```bash
+cd site
+npm ci
+npm run dev
+```
+
+Open [the local site](http://localhost:4321/valops/). The interface uses [beUI components and tokens](site/DESIGN.md). Run `npm run build` in `site/` to generate the static site. GitHub Pages serves the root of the `gh-pages` branch. A source push alone leaves the published site unchanged.
+
+To regenerate predictions from the repository root, run the Python pipeline. The simulation replaces the local tournament snapshot.
+
 ```bash
 pip install -r requirements.txt
 python3 run.py ingest   # pull VLR data into data/valops.db (cached in data/raw/)
 python3 run.py elo      # player Elo ratings
 python3 run.py train    # features, logistic model, walk-forward gates
 python3 run.py sim      # 10k Monte Carlo sims, writes site/public/data.json
-cd site && npm install && npx astro build   # static dist/, ships to GitHub Pages
 ```
 
 The data as shipped: 1,861 series, 4,718 maps, 47k player-maps, 100k rounds, from LOCK//IN 2023 through Stage 2 2026. Tables live in `data/valops.db`. `data/v4_swing.pkl` holds the per-kill Round Swing table the Elo build loads.

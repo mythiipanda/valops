@@ -1,0 +1,41 @@
+---
+import { dateLabel, percent, type Club, type Series } from '../tournament';
+import { Mark } from './ui';
+
+interface Props {
+  rounds: { label: string; date?: string; bo?: number; slots: Series[] }[];
+  teams: Club[];
+}
+const { rounds, teams } = Astro.props;
+const name = (id: number) => teams.find(t => t.id === id)?.name;
+---
+<div class="bracket">
+  {rounds.map((round, i) => (
+    <div class="round" data-joins={round.slots.length === 2 * rounds[i + 1]?.slots.length}>
+      <h4>{round.label}</h4>
+      <div class="series">
+        {round.slots.map(game => (
+          <div class="fixture">
+            <div class="fixture-label">
+              <span>{game.played && game.date ? dateLabel(game.date) : round.date}</span>
+              <span>{game.played ? 'Final' : 'Projection'}{round.bo && ` · Bo${round.bo}`}</span>
+            </div>
+            {[game.a, game.b].map((id, j) => (
+              <div class:list={['fixture-team', { won: game.w === id }]}>
+                <Mark id={id} size={19} />
+                <span>{name(id)}</span>
+                <span>{game.played ? (j === 0 ? game.score_a : game.score_b) : percent(id === game.w ? game.pw : 1 - game.pw)}</span>
+              </div>
+            ))}
+            {game.played && game.pre_p != null ? (
+              <div class:list={['pick', game.hit ? 'hit' : 'miss']}>
+                <span class="sr-only">{game.hit ? 'Correct' : 'Incorrect'}</span>
+                Pick {name(game.pre_pick)} {percent(game.pre_p)}
+              </div>
+            ) : game.conditional && <div class="pick">If favorites win</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  ))}
+</div>
