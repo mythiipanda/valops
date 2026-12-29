@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/motion/button/base';
 import { useColumnSort } from '@/components/motion/table/use-column-sort';
-import { dateLabel, percent, type Club, type Standing } from '../tournament';
+import { dateLabel, percent, winChances, type Club, type Standing } from '../tournament';
 import { Icon, Picker, SearchField, SortTh, TeamLink, matchTeam, normalize } from './ui';
 
 const factorLabels: Record<string, string> = {
@@ -18,6 +18,7 @@ export function Matchup({ teams, matchups, asOf }: { teams: Club[]; matchups: Ma
   const [a, setA] = useState(teams[0].id);
   const [b, setB] = useState(teams[1].id);
   const match = matchups.find(m => m.a === a && m.b === b);
+  const [chanceA, chanceB] = match ? winChances(match.p) : [];
   const scale = Math.max(0.001, ...match?.factors.map(f => Math.abs(f.v)) ?? []);
   const name = (id: number) => teams.find(t => t.id === id)?.name;
   const picker = (left: boolean) => {
@@ -40,12 +41,12 @@ export function Matchup({ teams, matchups, asOf }: { teams: Club[]; matchups: Ma
     </div>
     {match ? <div className="prediction" aria-live="polite" aria-atomic="true">
       <div className="probabilities">
-        <span><span className="sr-only">{name(a)} </span>{percent(match.p)}</span>
+        <span><span className="sr-only">{name(a)} </span>{chanceA}</span>
         <span className="mut">Win chance</span>
-        <span><span className="sr-only">{name(b)} </span>{percent(1 - match.p)}</span>
+        <span><span className="sr-only">{name(b)} </span>{chanceB}</span>
       </div>
       <div className="split" aria-hidden="true">
-        <span style={{ width: percent(match.p) }} /><span />
+        <span style={{ width: chanceA }} /><span />
       </div>
       {match.factors.length > 0 && <div className="factors">
         <h3>Top factors</h3>

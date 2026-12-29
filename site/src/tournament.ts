@@ -32,6 +32,14 @@ export const codes: Record<number, string> = {
 };
 
 export const percent = (value: number) => (100 * value).toFixed(1) + '%';
+
+// Round the favorite once so swapping sides preserves both labels and their sum.
+export function winChances(p: number) {
+  const favorite = Math.round(Math.max(p, 1 - p) * 1000);
+  const left = p >= 0.5 ? favorite : 1000 - favorite;
+  return [percent(left / 1000), percent((1000 - left) / 1000)];
+}
+
 export const dateLabel = (date: string) => new Date(date).toLocaleDateString('en-US', {
   month: 'short', day: 'numeric', timeZone: 'UTC',
 });

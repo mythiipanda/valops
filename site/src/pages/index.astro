@@ -14,6 +14,10 @@ import { Icon, Mark } from '../components/ui';
 import Bracket from '../components/Bracket.astro';
 import { dateLabel, percent, regions, standings, type Group, type Playoffs, type Team } from '../tournament';
 
+const title = 'Champions Shanghai 2026 · VALOPS';
+const description = 'Explore Valorant Champions Shanghai results, compare two teams and check the pre-match predictions against all 34 series.';
+const canonical = 'https://mythiipanda.github.io/valops/';
+
 const tex = (s: string) => katex.renderToString(s, { throwOnError: false });
 const read = (filename: string) => {
   const path = new URL('../../public/' + filename, import.meta.url);
@@ -88,8 +92,16 @@ const prospectIds = new Set(Object.values<SwingBoards[string]>(prospects?.boards
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Champions Shanghai 2026 · VALOPS</title>
-  <meta name="description" content="Valorant Champions Shanghai 2026 results, match predictions, team and player rankings, and a breakdown of the VALOPS model." />
+  <title>{title}</title>
+  <meta name="description" content={description} />
+  <link rel="canonical" href={canonical} />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content={canonical} />
+  <meta property="og:title" content={title} />
+  <meta property="og:description" content={description} />
+  <meta property="og:image" content={canonical + "img/standings.png"} />
+  <meta property="og:image:alt" content="Champions Shanghai grand final and tournament standings" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="/valops/img/mark.svg" type="image/svg+xml" />
   <link rel="preload" href="/valops/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
 </head>
@@ -159,6 +171,7 @@ const prospectIds = new Set(Object.values<SwingBoards[string]>(prospects?.boards
           <h2>Prediction record</h2>
           <a href="#sec-method">How scoring works <Icon name="right" /></a>
         </div>
+        <p class="sub">Each pick uses the ratings saved before the series. The matchup tool uses the latest ratings from {dateLabel(data.as_of)}.</p>
         <div class="record-summary">
           <span><strong>{track.right} of {track.n}</strong> Correct picks</span>
           <span><strong>{percent(track.acc)}</strong> Accuracy</span>
@@ -340,15 +353,16 @@ const prospectIds = new Set(Object.values<SwingBoards[string]>(prospects?.boards
       <h3>Player ratings</h3>
       <p>Every player has a rating. Wins raise it, losses lower it, and beating a strong team moves it more than beating a weak one. Ratings belong to players, not teams, so they survive roster moves. Each offseason they drift 20% back toward average.</p>
       <div class="formula" set:html={tex(String.raw`R' = R + K(S - E) \qquad E = \frac{1}{1 + 10^{(R_b - R_a)/400}}`)} />
-      <p>K is the step size, S is the result weighted by how much you drove it, E is how likely it looked beforehand.</p>
-      <p>When a team wins a series, the credit goes to whoever swung the rounds. Every kill is worth the round-win probability it moved — a 1v3 clutch pays more than a cleanup kill on a save round. Small samples shrink toward league average: a player with n maps counts as n/(n+20) themselves and 20/(n+20) average.</p>
+      <p>K controls the size of the update. S is the result and E is the expected chance of winning.</p>
+      <p>Round Swing determines how players share credit for a series. The model gives less weight to small samples. After 20 maps, a player’s own performance and the league average carry equal weight.</p>
       <div class="formula" set:html={tex(String.raw`\hat{R} = \frac{n}{n+20}R + \frac{20}{n+20}\bar{R}`)} />
       <p>A team's rating is its five players averaged, minus a penalty for a fresh lineup. A slow tracker estimates long-term strength. A fast tracker reacts 1.5 times as strongly to each result and skips the offseason reset.</p>
     </div>
     <div class="explanation">
       <h3>Round Swing</h3>
-      <p>For every kill, measure the change in the chance of winning the round. Add it up per 100 rounds, adjust for agents, and shrink small samples toward average.</p>
-      <div class="formula" set:html={tex(String.raw`\mathrm{Swing} = \frac{100}{R}\sum \Delta P(\text{round win})`)} />
+      <p>A kill in a close round can change the outcome more than a cleanup kill in a 5v2. VALOPS estimates that change from 2023–24 rounds with the same number of attackers and defenders alive and the same spike state. The killer gains the credit the victim loses.</p>
+      <div class="formula">Swing per kill = P(win after kill) &#8722; P(win before kill)</div>
+      <p>The leaderboard compares each player with the prior year’s average for their agent. It reports the difference per 100 rounds and shrinks small samples toward zero. Full-season rankings give extra weight to recent splits and international matches.</p>
     </div>
     <div class="explanation">
       <h3>What the model looks at</h3>
@@ -357,7 +371,7 @@ const prospectIds = new Set(Object.values<SwingBoards[string]>(prospects?.boards
     <div class="explanation">
       <h3>Turning gaps into a probability</h3>
       <div class="formula" set:html={tex(String.raw`P(A \text{ beats } B) = \frac{1}{1 + e^{-w \cdot x}}`)} />
-      <p>Logistic regression applies a learned weight to each gap and converts the total into a probability. The heaviest weights sit on recent form, series win rate, and pistol rounds. Both sides always add to exactly 1.</p>
+      <p>Logistic regression applies a learned weight to each gap and converts the total into a probability. Each series enters training twice, once from each team’s perspective. With no intercept, swapping the teams reverses the sign of the score and the two probabilities sum to one.</p>
     </div>
     <div class="explanation">
       <h3>How accurate is the model?</h3>
@@ -369,19 +383,12 @@ const prospectIds = new Set(Object.values<SwingBoards[string]>(prospects?.boards
           <div class="brow dim"><span class="blabel">{v.test} coinflip</span><div class="btrack"><i style="width: 83.3%"></i></div><span class="num">0.250</span></div>
         ))}
       </div>
-      <p>The model is overconfident at the extremes. Teams given a 77% chance won 62% of those matches.</p>
+      {track?.n > 0 && <p>The historical tests exclude Champions Shanghai. The Predictions tab scores the {track.n} picks made during the tournament separately.</p>}
       <p>We keep a change only if it lowers the Brier score in both test years.</p>
     </div>
     <div class="explanation">
       <h3>Simulation</h3>
       <p>The simulation runs 10,000 tournaments. Once the playoff bracket is available, the model can calculate title and final probabilities over every remaining path. Played matches use their actual results.</p>
-    </div>
-    <div class="explanation">
-      <h3>Player scores</h3>
-      <div class="formula">swing(kill) = P(win round | after) &#8722; P(win round | before)</div>
-      <p>Every kill is worth the round-win probability it added. A first blood in a 1v1 is worth far more than a trade in a 5v2. The probabilities come from 2023-2024 rounds, keyed on attackers alive, defenders alive, and whether the spike is planted. The victim loses exactly the credit the killer gains. Plants and defuses move the state but earn no direct credit.</p>
-      <div class="formula">Round Swing = &#931; (swing &#8722; agent average) / rounds &#215; 100</div>
-      <p>Each player is measured against the prior-year average for their agent, so a duelist is judged against duelists. The result is per 100 rounds, then shrunk toward zero for small samples. The full-year board weights recent splits more heavily and counts international games more than regional ones. Stage filters show each split raw.</p>
     </div>
     <table class="sortable" aria-label="Model validation">
       <thead><tr><th>Split</th><th>Brier</th><th>Accuracy</th><th>Series</th></tr></thead>

@@ -1,56 +1,54 @@
 # VALOPS
 
-[VALOPS](https://mythiipanda.github.io/valops/) is an interactive record of Valorant Champions Shanghai 2026. Explore the final standings and playoff bracket, compare two teams, or look up a player’s Round Swing. Every recorded prediction links the model's pre-match estimate to the result.
+[Explore Champions Shanghai 2026](https://mythiipanda.github.io/valops/) · [Compare teams](https://mythiipanda.github.io/valops/#sec-matchup) · [Check the predictions](https://mythiipanda.github.io/valops/#sec-track)
 
-The October 20 archive includes 34 series. The model picked 18 winners and recorded a Brier score of 0.2412. The historical tests below cover a broader set of matches.
+VALOPS estimates the odds of a Valorant series from player ratings and recent team performance. The interactive archive covers all 34 series at Champions Shanghai. Follow a team through the bracket, compare two lineups or look up a player’s impact on round wins.
 
-## How good is it
+[![VALOPS tournament archive with the grand final result and standings](site/public/img/standings.png)](https://mythiipanda.github.io/valops/)
 
-Walk-forward tested: train on everything through year Y, test on year Y+1. Lower Brier is better. A coinflip scores 0.25.
+## How the predictions held up
+
+Before the grand final, VALOPS gave LOUD a **58.5%** chance against Team Vitality. LOUD won 3–1. Across the event the model picked **18 of 34 winners** (52.9%) and scored **0.2412** on Brier, a small improvement over a constant 50% forecast (0.2500). Lower is better.
+
+The [prediction ledger](data/track/ledger.jsonl) preserves each pre-match probability, snapshot date and outcome. The matchup tool uses the October 20 ratings, so its estimates can differ from those original picks.
+
+For a larger test, the [training pipeline](pipeline/model.py) fits on prior years and evaluates the next season. Both evaluations exclude Champions Shanghai.
 
 | Train through | Test | Brier | Accuracy | Series |
-|---|---|---|---|---|
-| 2024 | 2025 | 0.219 | 64.5% | 504 |
-| 2025 | 2026 | 0.228 | 63.8% | 588 |
+| --- | --- | ---: | ---: | ---: |
+| 2024 | 2025 | 0.2186 | 64.3% | 504 |
+| 2025 | 2026 | 0.2273 | 63.8% | 588 |
 
-Known flaw: it is overconfident at the extremes. Matchups priced at 77% win about 62% of the time.
+## How it works
 
-## Run it
+- [Player Elo](pipeline/elo.py) follows players across transfers. Team strength combines the five players’ ratings with a penalty for lineup changes. A second rating reacts faster to recent results.
+- [Round Swing](pipeline/swing.py) measures how much each kill changes the chance of winning a round. A clutch kill counts more than a cleanup kill. The leaderboard adjusts for agent choice and shrinks small samples toward average.
+- [The series model](pipeline/model.py) fits logistic regression on 16 differences between teams, including fast Elo, form, schedule strength and pistol-round performance. Training on both orderings of every series without an intercept keeps the two teams’ probabilities complementary.
+- [The Astro site](site/src/pages/index.astro) renders the archive as static HTML. React handles search, sorting and team comparisons using [beUI components](site/DESIGN.md).
 
-To view the archived tournament, use the checked-in data and run the Astro site.
+## Run the archive
+
+The site includes the [October 20 snapshot](site/public/data.json). Use Node.js 22.13+ to run the checks and site without Python or API keys.
 
 ```bash
 cd site
 npm ci
+npm test
 npm run dev
 ```
 
-Open [the local site](http://localhost:4321/valops/). The interface uses [beUI components and tokens](site/DESIGN.md). Run `npm run build` in `site/` to generate the static site. GitHub Pages serves the root of the `gh-pages` branch. A source push alone leaves the published site unchanged.
+Open [localhost:4321/valops/](http://localhost:4321/valops/). Run `npm run build` to generate the static site in `site/dist/`. GitHub Pages serves the root of the `gh-pages` branch.
 
-To regenerate predictions from the repository root, run the Python pipeline. The simulation replaces the local tournament snapshot.
+## Run a new simulation
+
+The [SQLite database](data/valops.db) contains 1,861 series and 4,718 maps from LOCK//IN 2023 through Stage 2 of 2026. The Python pipeline produces a fresh projection. **Running `sim` overwrites the local site snapshot**, including the archived results and prediction record. Use a separate copy to keep the archive intact.
+
+From the repository root, run the following commands to train and simulate using the included ratings.
 
 ```bash
-pip install -r requirements.txt
-python3 run.py ingest   # pull VLR data into data/valops.db (cached in data/raw/)
-python3 run.py elo      # player Elo ratings
-python3 run.py train    # features, logistic model, walk-forward gates
-python3 run.py sim      # 10k Monte Carlo sims, writes site/public/data.json
+python3 -m pip install -r requirements.txt
+python3 run.py train
+python3 run.py sim
 ```
 
-The data as shipped: 1,861 series, 4,718 maps, 47k player-maps, 100k rounds, from LOCK//IN 2023 through Stage 2 2026. Tables live in `data/valops.db`. `data/v4_swing.pkl` holds the per-kill Round Swing table the Elo build loads.
-
-## How it works
-
-Ratings live on players, not teams, so a transfer moves the rating with the player. Team strength is the five-man mean minus a chemistry dock for new lineups. Every January ratings drift 20% back toward average. Rookies get a 1.5x K multiplier for their first 25 maps.
-
-The v4 update changed how series credit is split. Every kill is worth the round-win probability it added, measured from 2023-2024 rounds by attackers alive, defenders alive, and plant state. A first blood in a 1v1 pays far more than a cleanup kill in a 5v2. Credit is zero-sum per round: what the killer gains, the victim loses. Each player is scored against the prior-year average for their agent, then shrunk toward zero by sample size. A player with n maps counts as n/(n+20) themselves.
-
-A second, faster tracker (1.5x K, no January drift) runs alongside and reads as form.
-
-The match model is logistic regression on 17 A-minus-B gaps: fast Elo, recent form, last-60-day stats (rating, ACS, KAST, first-kill differential), win rate, rest, schedule strength, pistol and retake skill, map edges, and a playoff interaction.
-
-The site also ranks players by Round Swing and sets the board next to a merged Plat Chat expert top-40.
-
-## What didn't make it
-
-A change ships only if walk-forward Brier improves on both test years. These failed the gate: margin-scaled K, decay weighting, recency-decayed K, momentum, playoff form, map-level Elo, round-level Elo, GBM, comp matchup matrix, round-win roll-up.
+To refresh the underlying data from VLR, run `python3 run.py ingest` and `python3 run.py elo` before training.

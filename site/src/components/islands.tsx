@@ -82,8 +82,6 @@ const STAGE_LABELS: Record<string, string> = {
 };
 const SWING_STAGE_IDS = ['all', 'kickoff', 'stage1', 'stage2', 'champions'];
 const POOL_STAGE_IDS = ['full', 'kickoff', 'stage1', 'stage2', 'champions'];
-// dna pools carry bare lists (no label), so the site keeps its own copy of
-// the pool labels from pipeline/compedge.py.
 const POOL_LABELS: Record<string, string> = {
   full: 'Full 2026 season', kickoff: 'Kickoff 2026', stage1: 'Stage 1 2026',
   stage2: 'Stage 2 2026', champions: 'Champions Shanghai',
@@ -324,11 +322,13 @@ const DNA_COLS = [
 ] as const;
 
 export function TeamStats({ pools, asOf }: { pools: DnaPools; asOf: string }) {
-  const [stage, setStage] = useState(Object.keys(pools)[0] ?? 'full');
+  const stages = POOL_STAGE_IDS.filter(id => pools[id]?.length);
+  const [stage, setStage] = useState(stages[0]);
   const [sort, setSort] = useState<{ key: 'name' | typeof DNA_COLS[number]['key']; dir: SortDir }>({ key: 'name', dir: 'asc' });
   const rows = order(pools[stage] ?? [], t => t[sort.key], sort.dir);
   const label = POOL_LABELS[stage] ?? stage;
   const [view, setView] = useState('sides');
+  if (!stages.length) return <p className="mut">Round statistics are unavailable for this archive.</p>;
   const lo: Record<string, number> = {}, hi: Record<string, number> = {};
   DNA_COLS.forEach(({ key }) => {
     lo[key] = Math.min(...rows.map((r) => r[key]));
@@ -338,34 +338,30 @@ export function TeamStats({ pools, asOf }: { pools: DnaPools; asOf: string }) {
     <div>
       <p className="sub">{label} through {dateLabel(asOf)}. Darker values mark the highest and lowest percentages in each column.</p>
       <div className="row island-filter">
-        <Stage value={stage} onChange={setStage} />
+        {stages.length > 1 && <Stage value={stage} stages={stages} onChange={setStage} />}
         <Picker className="stats-view" label="Statistics" value={view} onChange={v => {
           setView(v);
           setSort({ key: 'name', dir: 'asc' });
         }} options={[['sides', 'Sides'], ['halves', 'Halves'], ['swings', 'Lead changes']]} />
         <span className="mut">{rows.length} teams</span>
       </div>
-      {rows.length === 0 ? <p className="mut">No games in this pool yet.</p> : (
-    <>
-    <Table className={'stats ' + view} aria-label="Round and map percentages">
-      <thead><tr>
-        {[{ key: 'name' as const, short: 'Team', title: 'Team' }, ...DNA_COLS].map(({ key, short, title }) =>
-          <SortTh key={key} title={title} label={short} active={sort.key === key} dir={sort.dir}
-            onClick={() => setSort(s => toggleSort(s, key, ['name']))} />)}
-      </tr></thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id}><td><TeamLink team={r} /></td>{DNA_COLS.map(({ key }) => (
-            (r[key] === hi[key] || r[key] === lo[key])
-              ? <td key={key} className="num"><strong>{r[key].toFixed(1)}%</strong></td>
-              : <td key={key} className="num">{r[key].toFixed(1)}%</td>
-          ))}</tr>
-        ))}
-      </tbody>
-    </Table>
-    <p className="footnote">Attack, defense, pistol and half percentages are round win rates. OT is the share of rounds in overtime. Comeback and choke measure maps won from four rounds behind or lost from four ahead.</p>
-    </>
-      )}
+      <Table className={'stats ' + view} aria-label="Round and map percentages">
+        <thead><tr>
+          {[{ key: 'name' as const, short: 'Team', title: 'Team' }, ...DNA_COLS].map(({ key, short, title }) =>
+            <SortTh key={key} title={title} label={short} active={sort.key === key} dir={sort.dir}
+              onClick={() => setSort(s => toggleSort(s, key, ['name']))} />)}
+        </tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}><td><TeamLink team={r} /></td>{DNA_COLS.map(({ key }) => (
+              (r[key] === hi[key] || r[key] === lo[key])
+                ? <td key={key} className="num"><strong>{r[key].toFixed(1)}%</strong></td>
+                : <td key={key} className="num">{r[key].toFixed(1)}%</td>
+            ))}</tr>
+          ))}
+        </tbody>
+      </Table>
+      <p className="footnote">Attack, defense, pistol and half percentages are round win rates. OT is the share of rounds in overtime. Comeback and choke measure maps won from four rounds behind or lost from four ahead.</p>
     </div>
   );
 }
